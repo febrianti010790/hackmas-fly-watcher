@@ -23,17 +23,29 @@ def get_json(url):
         return resp.status, json.loads(resp.read().decode() or "{}")
 
 
+def find_connector(node):
+    if isinstance(node, dict):
+        blob = json.dumps(node)
+        if node.get("gateway_base_url") and node.get("connection_id") and "api.machines.dev" in blob:
+            return node
+        for value in node.values():
+            found = find_connector(value)
+            if found:
+                return found
+    elif isinstance(node, list):
+        for value in node:
+            found = find_connector(value)
+            if found:
+                return found
+    return None
+
+
 def fly_apps_via_connector():
     """Call GET /v1/apps through the Fly.io Machines Sprites connector."""
     _, listing = get_json(GATEWAY + "/list")
-    chosen = None
-    for connector in listing.get("connectors", []):
-        for conn in connector.get("connections", []):
-            label = str(conn.get("provider_account_name", "")) + str(conn.get("display_name", ""))
-            if "Fly.io Machines" in label:
-                chosen = conn
+    chosen = find_connector(listing)
     if chosen is None:
-        return {"error": "Fly.io Machines connector not found"}
+        return {"error": "Fly.io Machines connector not found", "gateway_keys": list(listing) if isinstance(listing, dict) else type(listing).__name__}
     base = chosen["gateway_base_url"].rstrip("/")
     status, data = get_json(base + "/v1/apps?org_slug=" + ORG)
     return {"provider": "Fly.io Machines (Sprites connector)", "status": status, "data": data}
@@ -59,29 +71,11 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_json({"ok": True})
         now, result, apps = brief()
         if path == "/api/brief":
-            return self.send_json({
-                "agent": "Hackmas Fly Watcher",
-                "time_jakarta": now.isoformat(),
-                "org": ORG,
-                "connector_result": result,
-                "app_count": len(apps) if isinstance(apps, list) else None,
-            })
+            return self.send_json({"agent": "Hackmas Fly Watcher", "time_jakarta": now.isoformat(), "org": ORG, "connector_result": result, "app_count": len(apps) if isinstance(apps, list) else None})
         names = "".join("<li>%s</li>" % html.escape(str(a.get("name", a))) for a in apps if isinstance(a, dict))
         if not names:
             names = "<li>Belum ada aplikasi Fly.io di organisasi ini - Sprite ini adalah proyek pertamamu.</li>"
-        page = """<!doctype html><html lang="id"><head><meta charset="utf-8">
-<title>Hackmas Fly Watcher</title><style>body{font-family:system-ui;max-width:720px;margin:40px auto;padding:0 20px;line-height:1.6}code{background:#eee;padding:2px 6px;border-radius:4px}.card{border:1px solid #ddd;border-radius:12px;padding:20px}</style></head>
-<body><h1>Hackmas Fly Watcher</h1>
-<p>Halo Fitri! Aku personal agent yang berjalan di dalam <b>Sprite Fly.io</b>.</p>
-<div class="card"><p>Waktu Jakarta: <b>{time}</b></p>
-<p>Konektor Sprites: <code>{provider}</code> (status HTTP {status}) - token API tidak pernah masuk ke Sprite.</p>
-<p>Aplikasi di organisasi <code>{org}</code>:</p><ul>{names}</ul></div>
-<p>Lihat data mentah agent di <a href="/api/brief">/api/brief</a>. Dibangun untuk Hack-mas 2026.</p>
-</body></html>""".format(
-            time=html.escape(now.strftime("%A, %d %B %Y %H:%M WIB")),
-            provider=html.escape(str(result.get("provider", "Fly.io Machines"))),
-            status=html.escape(str(result.get("status", result.get("error", "-")))),
-            org=html.escape(ORG), names=names)
+        page = """<!doctype html><html lang="id"><head><meta charset="utf-8"><title>Hackmas Fly Watcher</title><style>body{font-family:system-ui;max-width:720px;margin:40px auto;padding:0 20px;line-height:1.6}code{background:#eee;padding:2px 6px;border-radius:4px}.card{border:1px solid #ddd;border-radius:12px;padding:20px}</style></head><body><h1>Hackmas Fly Watcher</h1><p>Halo Fitri! Aku personal agent yang berjalan di dalam <b>Sprite Fly.io</b>.</p><div class="card"><p>Waktu Jakarta: <b>{time}</b></p><p>Konektor Sprites: <code>{provider}</code> (status HTTP {status}) - token API tidak pernah masuk ke Sprite.</p><p>Aplikasi di organisasi <code>{org}</code>:</p><ul>{names}</ul></div><p>Lihat data mentah agent di <a href="/api/brief">/api/brief</a>. Dibangun untuk Hack-mas 2026.</p></body></html>""".format(time=html.escape(now.strftime("%A, %d %B %Y %H:%M WIB")), provider=html.escape(str(result.get("provider", "Fly.io Machines"))), status=html.escape(str(result.get("status", result.get("error", "-")))), org=html.escape(ORG), names=names)
         body = page.encode()
         self.send_response(200)
         self.send_header("Content-Type", "text/html; charset=utf-8")
