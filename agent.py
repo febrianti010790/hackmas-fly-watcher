@@ -26,7 +26,7 @@ def get_json(url):
 def find_connector(node):
     if isinstance(node, dict):
         blob = json.dumps(node)
-        if node.get("gateway_base_url") and node.get("connection_id") and "api.machines.dev" in blob:
+        if node.get("gateway_base_url") and "api.machines.dev" in blob:
             return node
         for value in node.values():
             found = find_connector(value)
