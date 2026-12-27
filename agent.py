@@ -10,7 +10,7 @@ import os
 import urllib.request
 from datetime import datetime, timedelta, timezone
 from http.server import BaseHTTPRequestHandler, HTTPServer
-from urllib.parse import parse_qs, urlparse
+from urllib.parse import urlparse
 
 ORG = os.environ.get("FLY_ORG", "fitri-febrianti")
 GATEWAY = "http://sprite.internal/v1/gateway"
@@ -24,33 +24,26 @@ def get_json(url):
 
 
 def fly_apps_via_connector():
-    """Call GET /v1/apps through the Sprites connector gateway."""
+    """Call GET /v1/apps through the Fly.io Machines Sprites connector."""
     _, listing = get_json(GATEWAY + "/list")
-    connectors = listing.get("connectors") or listing.get("data") or []
-    if isinstance(listing, list):
-        connectors = listing
     chosen = None
-    for c in connectors:
-        provider = str(c.get("provider", "")).lower()
-        if "fly" in provider:
-            chosen = c
-            break
-    if chosen is None and connectors:
-        chosen = connectors[0]
+    for connector in listing.get("connectors", []):
+        for conn in connector.get("connections", []):
+            label = str(conn.get("provider_account_name", "")) + str(conn.get("display_name", ""))
+            if "Fly.io Machines" in label:
+                chosen = conn
     if chosen is None:
-        return {"error": "No connector found", "gateway_list": listing}
-    base = chosen.get("gateway_base_url") or ""
-    if not base:
-        base = "%s/%s/%s" % (GATEWAY, chosen.get("provider"), chosen.get("connection_id"))
-    status, data = get_json(base.rstrip("/") + "/v1/apps?org_slug=" + ORG)
-    return {"provider": chosen.get("provider"), "status": status, "data": data}
+        return {"error": "Fly.io Machines connector not found"}
+    base = chosen["gateway_base_url"].rstrip("/")
+    status, data = get_json(base + "/v1/apps?org_slug=" + ORG)
+    return {"provider": "Fly.io Machines (Sprites connector)", "status": status, "data": data}
 
 
 def brief():
     now = datetime.now(JAKARTA)
     try:
         result = fly_apps_via_connector()
-    except Exception as exc:  # keep the agent alive for the demo
+    except Exception as exc:
         result = {"error": str(exc)}
     apps = []
     data = result.get("data") or {}
@@ -78,15 +71,15 @@ class Handler(BaseHTTPRequestHandler):
             names = "<li>Belum ada aplikasi Fly.io di organisasi ini - Sprite ini adalah proyek pertamamu.</li>"
         page = """<!doctype html><html lang="id"><head><meta charset="utf-8">
 <title>Hackmas Fly Watcher</title><style>body{font-family:system-ui;max-width:720px;margin:40px auto;padding:0 20px;line-height:1.6}code{background:#eee;padding:2px 6px;border-radius:4px}.card{border:1px solid #ddd;border-radius:12px;padding:20px}</style></head>
-<body><h1>🛷 Hackmas Fly Watcher</h1>
+<body><h1>Hackmas Fly Watcher</h1>
 <p>Halo Fitri! Aku personal agent yang berjalan di dalam <b>Sprite Fly.io</b>.</p>
-<div class="card"><p>🕐 Waktu Jakarta: <b>{time}</b></p>
-<p>🔌 Konektor Sprites: <code>{provider}</code> (status HTTP {status}) - token API tidak pernah masuk ke Sprite.</p>
-<p>📦 Aplikasi di organisasi <code>{org}</code>:</p><ul>{names}</ul></div>
+<div class="card"><p>Waktu Jakarta: <b>{time}</b></p>
+<p>Konektor Sprites: <code>{provider}</code> (status HTTP {status}) - token API tidak pernah masuk ke Sprite.</p>
+<p>Aplikasi di organisasi <code>{org}</code>:</p><ul>{names}</ul></div>
 <p>Lihat data mentah agent di <a href="/api/brief">/api/brief</a>. Dibangun untuk Hack-mas 2026.</p>
 </body></html>""".format(
             time=html.escape(now.strftime("%A, %d %B %Y %H:%M WIB")),
-            provider=html.escape(str(result.get("provider", "fly_machines"))),
+            provider=html.escape(str(result.get("provider", "Fly.io Machines"))),
             status=html.escape(str(result.get("status", result.get("error", "-")))),
             org=html.escape(ORG), names=names)
         body = page.encode()
